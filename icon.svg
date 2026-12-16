@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<rect width="512" height="512" rx="112" fill="#17191d"/>
+<path d="M76 98h360M76 414h360" stroke="#d4b77e" stroke-width="3" opacity=".55"/>
+<text x="256" y="270" fill="#f4f0e7" font-family="Arial,sans-serif" font-size="102" font-weight="800" letter-spacing="4" text-anchor="middle">V.KORN</text>
+<circle cx="430" cy="179" r="10" fill="#d4b77e"/>
+<text x="256" y="332" fill="#d4b77e" font-family="Arial,sans-serif" font-size="22" font-weight="700" letter-spacing="6" text-anchor="middle">ЖИВИ · ВЕРЬ · ЛЮБИ</text>
+</svg>
