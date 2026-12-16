@@ -1,4 +1,4 @@
-name: Build V.KORN APK
+name: Build V.KORN APK8
 
 on:
   workflow_dispatch:
