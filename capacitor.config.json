@@ -1,0 +1,6 @@
+{
+  "appId": "com.vkorn.app",
+  "appName": "V.KORN",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
