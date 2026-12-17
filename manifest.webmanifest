@@ -3,7 +3,7 @@
   "short_name": "V.KORN",
   "description": "Мысли, которые помогают услышать себя и идти дальше.",
   "lang": "ru",
-  "start_url": "./",
+  "start_url": "/V.KORN/",
   "display": "standalone",
   "background_color": "#17191d",
   "theme_color": "#17191d",
