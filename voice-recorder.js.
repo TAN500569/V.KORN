@@ -331,3 +331,4 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
     });
 }
 
+
