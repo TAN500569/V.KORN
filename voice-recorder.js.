@@ -1,0 +1,259 @@
+
+const DB_NAME = 'vkorn-voice-db';
+const STORE_NAME = 'recordings';
+
+let db;
+let recorder;
+let chunks = [];
+let pendingVoiceId = null;
+let playbackUrl = null;
+
+const adminSection = document.querySelector('.admin-section');
+const addThoughtBtn = document.getElementById('addThoughtBtn');
+
+if (!adminSection || !addThoughtBtn) {
+  console.error('V.KORN: не найден раздел управления мыслями.');
+} else {
+  const panel = document.createElement('div');
+  panel.id = 'voiceRecorderPanel';
+  panel.innerHTML = `
+    <div class="section-kicker">ГОЛОСОВАЯ МЫСЛЬ</div>
+    <p class="note">Запиши свою мысль голосом и сохрани её вместе с текстом.</p>
+    <button type="button" id="voiceRecordBtn" class="primary">
+      🎙 Записать голос
+    </button>
+    <p id="voiceStatus" class="note">Запись не начата.</p>
+    <audio id="voicePlayback" controls hidden style="width:100%;margin:12px 0"></audio>
+    <button type="button" id="voiceDeleteBtn" class="secondary" hidden>
+      Удалить запись
+    </button>
+  `;
+  panel.style.margin = '18px 0';
+  addThoughtBtn.before(panel);
+
+  const recordBtn = document.getElementById('voiceRecordBtn');
+  const status = document.getElementById('voiceStatus');
+  const audio = document.getElementById('voicePlayback');
+  const deleteBtn = document.getElementById('voiceDeleteBtn');
+
+  function openDatabase() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, 1);
+
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains(STORE_NAME)) {
+          database.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        }
+      };
+
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function saveRecording(record) {
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      transaction.objectStore(STORE_NAME).put(record);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  function getRecording(id) {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_NAME)
+        .objectStore(STORE_NAME).get(id);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function getLatestRecording() {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction(STORE_NAME)
+        .objectStore(STORE_NAME).getAll();
+      request.onsuccess = () => {
+        const records = request.result.sort(
+          (a, b) => b.createdAt - a.createdAt
+        );
+        resolve(records[0] || null);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }
+
+  function deleteRecording(id) {
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction(STORE_NAME, 'readwrite');
+      transaction.objectStore(STORE_NAME).delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+  }
+
+  async function showRecording(record) {
+    if (playbackUrl) URL.revokeObjectURL(playbackUrl);
+
+    if (!record) {
+      audio.removeAttribute('src');
+      audio.hidden = true;
+      deleteBtn.hidden = true;
+      pendingVoiceId = null;
+      return;
+    }
+
+    playbackUrl = URL.createObjectURL(record.blob);
+    audio.src = playbackUrl;
+    audio.hidden = false;
+    deleteBtn.hidden = false;
+    pendingVoiceId = record.id;
+
+    status.textContent = record.text
+      ? 'Запись сохранена для мысли: ' + record.text
+      : 'Запись сохранена на этом устройстве.';
+  }
+
+  async function startRecording() {
+    if (!navigator.mediaDevices?.getUserMedia ||
+        !window.MediaRecorder) {
+      status.textContent =
+        'Запись звука не поддерживается этим браузером.';
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
+
+      let options = {};
+      const formats = [
+        'audio/mp4',
+        'audio/webm;codecs=opus',
+        'audio/webm'
+      ];
+
+      const supported = formats.find(type =>
+        MediaRecorder.isTypeSupported(type)
+      );
+
+      if (supported) options.mimeType = supported;
+
+      recorder = new MediaRecorder(stream, options);
+      chunks = [];
+
+      recorder.ondataavailable = event => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+
+      recorder.onstop = async () => {
+        try {
+          const blob = new Blob(chunks, {
+            type: recorder.mimeType || 'audio/webm'
+          });
+
+          if (!blob.size) throw new Error('Пустая запись.');
+
+          const id = 'voice-' + Date.now();
+
+          const record = {
+            id,
+            blob,
+            type: blob.type,
+            text: document.getElementById('adminThought').value.trim(),
+            category: document.getElementById('adminCategory').value,
+            createdAt: Date.now()
+          };
+
+          await saveRecording(record);
+          await showRecording(record);
+
+          status.textContent = 'Готово! Голосовая запись сохранена.';
+        } catch (error) {
+          status.textContent = 'Не удалось сохранить запись.';
+          console.error(error);
+        } finally {
+          stream.getTracks().forEach(track => track.stop());
+          recordBtn.textContent = '🎙 Записать голос';
+          recordBtn.disabled = false;
+        }
+      };
+
+      recorder.start();
+      recordBtn.textContent = '■ Остановить запись';
+      status.textContent = 'Идёт запись голоса…';
+      recordBtn.disabled = false;
+
+    } catch (error) {
+      status.textContent =
+        'Нет доступа к микрофону. Разреши использование микрофона в настройках.';
+      console.error(error);
+    }
+  }
+
+  recordBtn.addEventListener('click', () => {
+    if (recorder && recorder.state === 'recording') {
+      recordBtn.disabled = true;
+      status.textContent = 'Сохраняем запись…';
+      recorder.stop();
+    } else {
+      startRecording();
+    }
+  });
+
+  deleteBtn.addEventListener('click', async () => {
+    if (!pendingVoiceId) return;
+
+    await deleteRecording(pendingVoiceId);
+    await showRecording(null);
+    status.textContent = 'Запись удалена.';
+  });
+
+  addThoughtBtn.addEventListener('click', () => {
+    const text = document.getElementById('adminThought').value.trim();
+    const category = document.getElementById('adminCategory').value;
+    const voiceId = pendingVoiceId;
+
+    if (!text || !voiceId) return;
+
+    setTimeout(async () => {
+      try {
+        const record = await getRecording(voiceId);
+        if (!record) return;
+
+        record.text = text;
+        record.category = category;
+        await saveRecording(record);
+
+        const key = 'vkorn-custom-library';
+        const library = JSON.parse(localStorage.getItem(key) || '[]');
+
+        for (let i = library.length - 1; i >= 0; i--) {
+          if (library[i].text === text &&
+              library[i].category === category) {
+            library[i].voiceId = voiceId;
+            break;
+          }
+        }
+
+        localStorage.setItem(key, JSON.stringify(library));
+        status.textContent = 'Мысль и голосовая запись сохранены.';
+      } catch (error) {
+        console.error(error);
+      }
+    }, 100);
+  }, true);
+
+  openDatabase()
+    .then(async database => {
+      db = database;
+      const latest = await getLatestRecording();
+      if (latest) await showRecording(latest);
+    })
+    .catch(error => {
+      status.textContent = 'Не удалось открыть хранилище аудиозаписей.';
+      console.error(error);
+    });
+}
