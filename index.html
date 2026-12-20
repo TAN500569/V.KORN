@@ -29,7 +29,6 @@
 </div>
 
 <div class="app">
-
 <header class="top">
   <div class="brand-lockup" aria-label="V.KORN">
     <div class="brand">V.KORN</div>
@@ -39,7 +38,6 @@
 </header>
 
 <main>
-
 <div class="eyebrow" id="dateLabel">МЫСЛЬ НА СЕГОДНЯ</div>
 
 <section class="thought-card" aria-live="polite">
@@ -57,7 +55,6 @@
   <h2>Ещё мысли</h2>
   <button id="nextBtn" class="text-btn">Следующая →</button>
 </div>
-
 <div id="thoughtList" class="thought-list"></div>
 
 <section class="settings categories-section">
@@ -105,7 +102,6 @@
   <div class="section-kicker">ТВОЙ РИТМ</div>
   <h2>Напоминания о главном</h2>
   <p>Выбери время, когда хочется на минуту остановиться, выдохнуть и услышать себя.</p>
-
   <div class="times">
     <label>
       <span>Утро</span>
@@ -119,7 +115,6 @@
         <option>СЕМЬЯ</option><option>ДИСЦИПЛИНА</option><option>ОСОЗНАННОСТЬ</option>
       </select>
     </label>
-
     <label>
       <span>День</span>
       <input type="time" id="day" value="13:00">
@@ -132,7 +127,6 @@
         <option>СЕМЬЯ</option><option>ДИСЦИПЛИНА</option><option>ОСОЗНАННОСТЬ</option>
       </select>
     </label>
-
     <label>
       <span>Вечер</span>
       <input type="time" id="evening" value="20:30">
@@ -146,7 +140,6 @@
       </select>
     </label>
   </div>
-
   <button id="notifyBtn" class="primary">Включить напоминания</button>
   <p class="note" id="notifyStatus">В Android-версии уведомления планируются на устройстве и приходят по расписанию. В браузерном прототипе фоновая доставка не гарантируется.</p>
 </section>
@@ -155,14 +148,10 @@
   <div class="section-kicker">АВТОРСКАЯ БИБЛИОТЕКА</div>
   <h2>Управление мыслями</h2>
   <p>Добавляй новые мысли прямо на устройстве или переноси библиотеку между устройствами.</p>
-
-  <label class="admin-label">
-    Текст мысли
+  <label class="admin-label">Текст мысли
     <textarea id="adminThought" rows="3" placeholder="Напиши мысль V.KORN..."></textarea>
   </label>
-
-  <label class="admin-label">
-    Раздел
+  <label class="admin-label">Раздел
     <select id="adminCategory">
       <option>ВНУТРЕННЯЯ СИЛА</option>
       <option>ЛЮБОВЬ</option>
@@ -178,17 +167,13 @@
       <option>ОТПУСКАНИЕ</option>
     </select>
   </label>
-
   <button id="addThoughtBtn" class="primary">Добавить в библиотеку</button>
-
   <div class="admin-tools">
     <button id="exportLibraryBtn" class="secondary">Экспорт библиотеки</button>
-    <label class="secondary file-label">
-      Импорт библиотеки
+    <label class="secondary file-label">Импорт библиотеки
       <input id="importLibraryInput" type="file" accept="application/json,.json">
     </label>
   </div>
-
   <p class="note" id="adminStatus">Мысли, добавленные здесь, сохраняются на этом устройстве.</p>
 </section>
 
@@ -206,11 +191,11 @@
   <div class="footer-brand">V.KORN</div>
   <div class="footer-motto">ЖИВИ! ВЕРЬ! ЛЮБИ!</div>
 </footer>
-
 </div>
 
 <script type="module" src="app.js"></script>
 <script type="module" src="voice-recorder.js"></script>
 
-</body><script type="module" src="voice-recorder.js"></script>
+</body>
 </html>
+
