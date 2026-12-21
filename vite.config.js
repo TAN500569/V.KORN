@@ -1,8 +1,10 @@
+
+
 import { defineConfig } from 'vite';
 
 export default defineConfig({
   root: '.',
-  base: '/V.KORN/',
+  base: './',
   build: {
     outDir: 'www',
     emptyOutDir: true
