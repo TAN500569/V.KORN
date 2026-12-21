@@ -1,3 +1,5 @@
+
+
 name: Build V.KORN APK8
 
 on:
@@ -6,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
       - uses: actions/checkout@v4
 
@@ -27,8 +30,46 @@ jobs:
             npx cap add android
           fi
 
+      - name: Add microphone permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("android/app/src/main/AndroidManifest.xml")
+          content = path.read_text()
+
+          for permission in [
+              '    <uses-permission android:name="android.permission.RECORD_AUDIO" />',
+              '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />'
+          ]:
+              if permission not in content:
+                  content = content.replace(
+                      '<application',
+                      permission + '\n    <application',
+                      1
+                  )
+
+          path.write_text(content)
+          print("Microphone permissions added.")
+          PY
+
       - run: npx cap sync android
-      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Verify APK microphone permissions
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort | tail -n 1)
+
+          "$AAPT" dump permissions "$APK" | tee permissions.txt
+
+          grep -q "android.permission.RECORD_AUDIO" permissions.txt
+          echo "SUCCESS: Microphone permission exists in APK"
 
       - uses: actions/upload-artifact@v4
         with:
