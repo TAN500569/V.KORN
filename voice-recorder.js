@@ -1,16 +1,19 @@
 
+
 const DB_NAME = 'vkorn-voice-db';
 const STORE_NAME = 'recordings';
 const LIBRARY_KEY = 'vkorn-custom-library';
 
 let db = null;
 let recorder = null;
-llet recognition = null;
-let finalTranscript = '';
-et stream = null;
+let recognition = null;
+let recognitionWanted = false;
+let stream = null;
 let chunks = [];
 let pendingVoiceId = null;
 let playbackUrl = null;
+let finalTranscript = '';
+let speechBaseText = '';
 
 const adminSection = document.querySelector('.admin-section');
 const addThoughtBtn = document.getElementById('addThoughtBtn');
@@ -21,8 +24,8 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   console.error('V.KORN: не найдены элементы библиотеки.');
 } else {
   const panel = document.createElement('div');
-  panel.id = 'voiceRecorderPanel';
 
+  panel.id = 'voiceRecorderPanel';
   panel.style.cssText = `
     margin: 20px 0;
     padding: 18px;
@@ -33,11 +36,14 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
   panel.innerHTML = `
     <div class="section-kicker">ГОЛОСОВАЯ МЫСЛЬ</div>
+
     <p class="note">
-      Запиши свою мысль голосом и сохрани её вместе с текстом.
+      Запиши свою мысль голосом.
+      Речь также может появляться в текстовом поле.
     </p>
 
-    <button type="button" id="voiceRecordBtn" class="primary" disabled>
+    <button type="button" id="voiceRecordBtn"
+      class="primary" disabled>
       🎙 Записать голос
     </button>
 
@@ -45,19 +51,11 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       Подготавливаем диктофон...
     </p>
 
-    <audio
-      id="voicePlayback"
-      controls
-      hidden
-      style="width:100%;margin:12px 0"
-    ></audio>
+    <audio id="voicePlayback" controls hidden
+      style="width:100%;margin:12px 0"></audio>
 
-    <button
-      type="button"
-      id="voiceDeleteBtn"
-      class="secondary"
-      hidden
-    >
+    <button type="button" id="voiceDeleteBtn"
+      class="secondary" hidden>
       Удалить запись
     </button>
   `;
@@ -91,6 +89,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   function saveRecording(record) {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite');
+
       transaction.objectStore(STORE_NAME).put(record);
 
       transaction.oncomplete = () => resolve();
@@ -111,6 +110,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   function deleteRecording(id) {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite');
+
       transaction.objectStore(STORE_NAME).delete(id);
 
       transaction.oncomplete = () => resolve();
@@ -125,7 +125,9 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
       request.onsuccess = () => {
         const records = request.result || [];
+
         records.sort((a, b) => b.createdAt - a.createdAt);
+
         resolve(records[0] || null);
       };
 
@@ -155,13 +157,115 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
     deleteBtn.hidden = false;
   }
 
+  function stopSpeechRecognition() {
+    recognitionWanted = false;
+
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch (error) {
+        console.log('Распознавание уже остановлено.');
+      }
+    }
+  }
+
+  function startSpeechRecognition() {
+    const SpeechRecognitionAPI =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    recognition = null;
+    recognitionWanted = false;
+    finalTranscript = '';
+    speechBaseText = thoughtInput.value.trim();
+
+    if (!SpeechRecognitionAPI) {
+      status.textContent =
+        'Диктофон работает. Распознавание речи этим браузером не поддерживается.';
+      return;
+    }
+
+    recognition = new SpeechRecognitionAPI();
+
+    recognition.lang = 'ru-RU';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = event => {
+      let interimTranscript = '';
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const words = result[0].transcript;
+
+        if (result.isFinal) {
+          finalTranscript += words + ' ';
+        } else {
+          interimTranscript += words;
+        }
+      }
+
+      const parts = [
+        speechBaseText,
+        finalTranscript.trim(),
+        interimTranscript.trim()
+      ].filter(Boolean);
+
+      thoughtInput.value = parts.join(' ');
+      thoughtInput.dispatchEvent(new Event('input', {
+        bubbles: true
+      }));
+    };
+
+    recognition.onerror = event => {
+      console.error('Ошибка распознавания:', event.error);
+
+      if (event.error === 'not-allowed') {
+        status.textContent =
+          'Разреши распознавание речи в браузере.';
+      } else if (event.error !== 'no-speech') {
+        status.textContent =
+          'Диктофон работает, но распознавание речи временно недоступно.';
+      }
+    };
+
+    recognition.onend = () => {
+      if (
+        recognitionWanted &&
+        recorder &&
+        recorder.state === 'recording'
+      ) {
+        try {
+          recognition.start();
+        } catch (error) {
+          console.log('Не удалось продолжить распознавание.');
+        }
+      }
+    };
+
+    try {
+      recognitionWanted = true;
+      recognition.start();
+    } catch (error) {
+      recognitionWanted = false;
+      recognition = null;
+
+      console.error('Не удалось запустить распознавание:', error);
+    }
+  }
+
   async function startRecording() {
     try {
-      if (!navigator.mediaDevices ||
-          !navigator.mediaDevices.getUserMedia ||
-          !window.MediaRecorder) {
+      if (
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia ||
+        !window.MediaRecorder
+      ) {
         throw new Error('Запись звука не поддерживается браузером.');
       }
+
+      startSpeechRecognition();
 
       stream = await navigator.mediaDevices.getUserMedia({
         audio: true
@@ -170,8 +274,13 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       chunks = [];
 
       const options = {};
-      if (MediaRecorder.isTypeSupported('audio/webm')) {
+
+      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
+        options.mimeType = 'audio/webm;codecs=opus';
+      } else if (MediaRecorder.isTypeSupported('audio/webm')) {
         options.mimeType = 'audio/webm';
+      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
+        options.mimeType = 'audio/mp4';
       }
 
       recorder = new MediaRecorder(stream, options);
@@ -196,8 +305,8 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
             id: 'voice-' + Date.now(),
             blob,
             createdAt: Date.now(),
-            text: '',
-            category: ''
+            text: thoughtInput.value.trim(),
+            category: categoryInput.value
           };
 
           await saveRecording(record);
@@ -207,7 +316,9 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
             'Готово! Голосовая запись сохранена.';
         } catch (error) {
           console.error(error);
-          status.textContent = 'Не удалось сохранить запись.';
+
+          status.textContent =
+            'Не удалось сохранить запись.';
         } finally {
           if (stream) {
             stream.getTracks().forEach(track => track.stop());
@@ -220,15 +331,23 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       };
 
       recorder.start();
-recordBtn.disabled = false;
+
+      recordBtn.disabled = false;
       recordBtn.textContent = '■ Остановить запись';
-      status.textContent = 'Идёт запись голоса...';
+
+      if (recognition) {
+        status.textContent = 'Идёт запись и распознавание речи...';
+      } else {
+        status.textContent = 'Идёт запись голоса...';
+      }
 
     } catch (error) {
       console.error(error);
 
+      stopSpeechRecognition();
+
       status.textContent =
-        'Нет доступа к микрофону. Разреши использование микрофона.';
+        'Не удалось запустить запись. Проверь доступ к микрофону.';
 
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
@@ -243,12 +362,17 @@ recordBtn.disabled = false;
   recordBtn.addEventListener('click', async () => {
     if (recorder && recorder.state === 'recording') {
       recordBtn.disabled = true;
+
+      stopSpeechRecognition();
+
       status.textContent = 'Сохраняем запись...';
+
       recorder.stop();
       return;
     }
 
     recordBtn.disabled = true;
+
     await startRecording();
 
     if (!recorder || recorder.state !== 'recording') {
@@ -262,10 +386,13 @@ recordBtn.disabled = false;
     try {
       await deleteRecording(pendingVoiceId);
       await showRecording(null);
+
       status.textContent = 'Запись удалена.';
     } catch (error) {
       console.error(error);
-      status.textContent = 'Не удалось удалить запись.';
+
+      status.textContent =
+        'Не удалось удалить запись.';
     }
   });
 
@@ -299,16 +426,19 @@ recordBtn.disabled = false;
             if (record) {
               record.text = text;
               record.category = category;
+
               await saveRecording(record);
             }
 
             status.textContent =
               'Мысль и голосовая запись сохранены.';
+
             break;
           }
         }
       } catch (error) {
         console.error(error);
+
         status.textContent =
           'Не удалось связать запись с мыслью.';
       }
@@ -318,7 +448,9 @@ recordBtn.disabled = false;
   openDatabase()
     .then(async database => {
       db = database;
+
       recordBtn.disabled = false;
+
       status.textContent = 'Диктофон готов к работе.';
 
       const latest = await getLatestRecording();
@@ -329,8 +461,8 @@ recordBtn.disabled = false;
     })
     .catch(error => {
       console.error(error);
+
       status.textContent =
         'Не удалось открыть хранилище аудиозаписей.';
     });
 }
-
