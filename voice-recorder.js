@@ -1,5 +1,4 @@
 
-
 const DB_NAME = 'vkorn-voice-db';
 const STORE_NAME = 'recordings';
 const LIBRARY_KEY = 'vkorn-custom-library';
@@ -7,11 +6,12 @@ const LIBRARY_KEY = 'vkorn-custom-library';
 let db = null;
 let recorder = null;
 let recognition = null;
-let recognitionWanted = false;
 let stream = null;
 let chunks = [];
 let pendingVoiceId = null;
 let playbackUrl = null;
+let recognitionActive = false;
+let recognitionFailed = false;
 let finalTranscript = '';
 let speechBaseText = '';
 
@@ -21,25 +21,24 @@ const thoughtInput = document.getElementById('adminThought');
 const categoryInput = document.getElementById('adminCategory');
 
 if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
-  console.error('V.KORN: не найдены элементы библиотеки.');
+  console.error('V.KORN: Не найдены элементы библиотеки.');
 } else {
   const panel = document.createElement('div');
 
   panel.id = 'voiceRecorderPanel';
   panel.style.cssText = `
-    margin: 20px 0;
-    padding: 18px;
-    border: 1px solid #b89545;
-    border-radius: 14px;
-    text-align: center;
+    margin:20px 0;
+    padding:18px;
+    border:1px solid #b89545;
+    border-radius:14px;
+    text-align:center;
   `;
 
   panel.innerHTML = `
     <div class="section-kicker">ГОЛОСОВАЯ МЫСЛЬ</div>
 
     <p class="note">
-      Запиши свою мысль голосом.
-      Речь также может появляться в текстовом поле.
+      Говори, и твои слова будут появляться в поле мысли.
     </p>
 
     <button type="button" id="voiceRecordBtn"
@@ -51,8 +50,10 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       Подготавливаем диктофон...
     </p>
 
-    <audio id="voicePlayback" controls hidden
-      style="width:100%;margin:12px 0"></audio>
+    <audio id="voicePlayback"
+      controls hidden
+      style="width:100%;margin:12px 0">
+    </audio>
 
     <button type="button" id="voiceDeleteBtn"
       class="secondary" hidden>
@@ -125,9 +126,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
       request.onsuccess = () => {
         const records = request.result || [];
-
         records.sort((a, b) => b.createdAt - a.createdAt);
-
         resolve(records[0] || null);
       };
 
@@ -157,8 +156,132 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
     deleteBtn.hidden = false;
   }
 
+  function updateThoughtText(interimText = '') {
+    const parts = [
+      speechBaseText,
+      finalTranscript.trim(),
+      interimText.trim()
+    ].filter(Boolean);
+
+    thoughtInput.value = parts.join(' ');
+
+    thoughtInput.dispatchEvent(
+      new Event('input', { bubbles: true })
+    );
+  }
+
+  function startSpeechRecognition() {
+    const SpeechAPI =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    recognition = null;
+    recognitionActive = false;
+    recognitionFailed = false;
+    finalTranscript = '';
+    speechBaseText = thoughtInput.value.trim();
+
+    if (!SpeechAPI) {
+      status.textContent =
+        'Запись работает. Этот браузер не поддерживает распознавание речи.';
+      return;
+    }
+
+    recognition = new SpeechAPI();
+
+    recognition.lang = 'ru-RU';
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onstart = () => {
+      recognitionActive = true;
+      status.textContent =
+        'Говори. Распознаём русскую речь...';
+    };
+
+    recognition.onresult = event => {
+      let interimText = '';
+
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        const words = result[0].transcript;
+
+        if (result.isFinal) {
+          finalTranscript += words + ' ';
+        } else {
+          interimText += words;
+        }
+      }
+
+      updateThoughtText(interimText);
+    };
+
+    recognition.onerror = event => {
+      console.error('V.KORN Speech error:', event.error);
+
+      const messages = {
+        'not-allowed': 'Браузер запретил распознавание речи.',
+        'service-not-allowed': 'Сервис распознавания речи недоступен.',
+        'network': 'Ошибка сети при распознавании речи.',
+        'no-speech': 'Речь не обнаружена. Продолжай говорить.',
+        'audio-capture': 'Не удалось получить звук с микрофона.',
+        'language-not-supported': 'Русский язык не поддерживается сервисом.',
+        'aborted': 'Распознавание было прервано.'
+      };
+
+      status.textContent =
+        'Ошибка распознавания: ' +
+        (messages[event.error] || event.error);
+
+      if (
+        event.error === 'not-allowed' ||
+        event.error === 'service-not-allowed' ||
+        event.error === 'network' ||
+        event.error === 'language-not-supported'
+      ) {
+        recognitionFailed = true;
+      }
+    };
+
+    recognition.onend = () => {
+      recognitionActive = false;
+
+      if (
+        recorder &&
+        recorder.state === 'recording' &&
+        !recognitionFailed
+      ) {
+        setTimeout(() => {
+          if (
+            recorder &&
+            recorder.state === 'recording' &&
+            recognition &&
+            !recognitionActive &&
+            !recognitionFailed
+          ) {
+            try {
+              recognition.start();
+            } catch (error) {
+              console.error(error);
+            }
+          }
+        }, 300);
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch (error) {
+      console.error('Speech start error:', error);
+      recognitionFailed = true;
+      status.textContent =
+        'Не удалось запустить распознавание речи: ' + error.message;
+    }
+  }
+
   function stopSpeechRecognition() {
-    recognitionWanted = false;
+    recognitionFailed = true;
 
     if (recognition) {
       try {
@@ -169,92 +292,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
     }
   }
 
-  function startSpeechRecognition() {
-    const SpeechRecognitionAPI =
-      window.SpeechRecognition ||
-      window.webkitSpeechRecognition;
-
-    recognition = null;
-    recognitionWanted = false;
-    finalTranscript = '';
-    speechBaseText = thoughtInput.value.trim();
-
-    if (!SpeechRecognitionAPI) {
-      status.textContent =
-        'Диктофон работает. Распознавание речи этим браузером не поддерживается.';
-      return;
-    }
-
-    recognition = new SpeechRecognitionAPI();
-
-    recognition.lang = 'ru-RU';
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = event => {
-      let interimTranscript = '';
-
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        const words = result[0].transcript;
-
-        if (result.isFinal) {
-          finalTranscript += words + ' ';
-        } else {
-          interimTranscript += words;
-        }
-      }
-
-      const parts = [
-        speechBaseText,
-        finalTranscript.trim(),
-        interimTranscript.trim()
-      ].filter(Boolean);
-
-      thoughtInput.value = parts.join(' ');
-      thoughtInput.dispatchEvent(new Event('input', {
-        bubbles: true
-      }));
-    };
-
-    recognition.onerror = event => {
-      console.error('Ошибка распознавания:', event.error);
-
-      if (event.error === 'not-allowed') {
-        status.textContent =
-          'Разреши распознавание речи в браузере.';
-      } else if (event.error !== 'no-speech') {
-        status.textContent =
-          'Диктофон работает, но распознавание речи временно недоступно.';
-      }
-    };
-
-    recognition.onend = () => {
-      if (
-        recognitionWanted &&
-        recorder &&
-        recorder.state === 'recording'
-      ) {
-        try {
-          recognition.start();
-        } catch (error) {
-          console.log('Не удалось продолжить распознавание.');
-        }
-      }
-    };
-
-    try {
-      recognitionWanted = true;
-      recognition.start();
-    } catch (error) {
-      recognitionWanted = false;
-      recognition = null;
-
-      console.error('Не удалось запустить распознавание:', error);
-    }
-  }
-
   async function startRecording() {
     try {
       if (
@@ -262,10 +299,8 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
         !navigator.mediaDevices.getUserMedia ||
         !window.MediaRecorder
       ) {
-        throw new Error('Запись звука не поддерживается браузером.');
+        throw new Error('Браузер не поддерживает запись звука.');
       }
-
-      startSpeechRecognition();
 
       stream = await navigator.mediaDevices.getUserMedia({
         audio: true
@@ -298,7 +333,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
           });
 
           if (!blob.size) {
-            throw new Error('Запись получилась пустой.');
+            throw new Error('Запись пустая.');
           }
 
           const record = {
@@ -313,12 +348,12 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
           await showRecording(record);
 
           status.textContent =
-            'Готово! Голосовая запись сохранена.';
+            'Голосовая запись сохранена.';
+
         } catch (error) {
           console.error(error);
-
           status.textContent =
-            'Не удалось сохранить запись.';
+            'Ошибка сохранения записи: ' + error.message;
         } finally {
           if (stream) {
             stream.getTracks().forEach(track => track.stop());
@@ -335,10 +370,11 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       recordBtn.disabled = false;
       recordBtn.textContent = '■ Остановить запись';
 
-      if (recognition) {
-        status.textContent = 'Идёт запись и распознавание речи...';
-      } else {
-        status.textContent = 'Идёт запись голоса...';
+      startSpeechRecognition();
+
+      if (!recognition) {
+        status.textContent =
+          'Идёт запись. Распознавание недоступно.';
       }
 
     } catch (error) {
@@ -347,7 +383,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       stopSpeechRecognition();
 
       status.textContent =
-        'Не удалось запустить запись. Проверь доступ к микрофону.';
+        'Не удалось запустить запись: ' + error.message;
 
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
@@ -390,9 +426,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       status.textContent = 'Запись удалена.';
     } catch (error) {
       console.error(error);
-
-      status.textContent =
-        'Не удалось удалить запись.';
+      status.textContent = 'Ошибка удаления записи.';
     }
   });
 
@@ -426,7 +460,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
             if (record) {
               record.text = text;
               record.category = category;
-
               await saveRecording(record);
             }
 
@@ -438,7 +471,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
         }
       } catch (error) {
         console.error(error);
-
         status.textContent =
           'Не удалось связать запись с мыслью.';
       }
@@ -448,7 +480,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   openDatabase()
     .then(async database => {
       db = database;
-
       recordBtn.disabled = false;
 
       status.textContent = 'Диктофон готов к работе.';
