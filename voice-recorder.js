@@ -218,7 +218,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       };
 
       recorder.start();
-
+recordBtn.disabled = false;
       recordBtn.textContent = '■ Остановить запись';
       status.textContent = 'Идёт запись голоса...';
 
