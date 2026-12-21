@@ -5,7 +5,9 @@ const LIBRARY_KEY = 'vkorn-custom-library';
 
 let db = null;
 let recorder = null;
-let stream = null;
+llet recognition = null;
+let finalTranscript = '';
+et stream = null;
 let chunks = [];
 let pendingVoiceId = null;
 let playbackUrl = null;
