@@ -1,4 +1,5 @@
 
+
 const DB_NAME = 'vkorn-voice-db';
 const STORE_NAME = 'recordings';
 const LIBRARY_KEY = 'vkorn-custom-library';
@@ -8,12 +9,11 @@ let recorder = null;
 let recognition = null;
 let stream = null;
 let chunks = [];
+let finalTranscript = '';
 let pendingVoiceId = null;
 let playbackUrl = null;
-let recognitionActive = false;
 let recognitionFailed = false;
-let finalTranscript = '';
-let speechBaseText = '';
+let recognitionActive = false;
 
 const adminSection = document.querySelector('.admin-section');
 const addThoughtBtn = document.getElementById('addThoughtBtn');
@@ -21,28 +21,26 @@ const thoughtInput = document.getElementById('adminThought');
 const categoryInput = document.getElementById('adminCategory');
 
 if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
-  console.error('V.KORN: Не найдены элементы библиотеки.');
+  console.error('V.KORN: не найдены элементы библиотеки.');
 } else {
   const panel = document.createElement('div');
-
   panel.id = 'voiceRecorderPanel';
   panel.style.cssText = `
-    margin:20px 0;
-    padding:18px;
-    border:1px solid #b89545;
-    border-radius:14px;
-    text-align:center;
+    margin: 20px 0;
+    padding: 18px;
+    border: 1px solid #b89545;
+    border-radius: 14px;
+    text-align: center;
   `;
 
   panel.innerHTML = `
     <div class="section-kicker">ГОЛОСОВАЯ МЫСЛЬ</div>
-
     <p class="note">
-      Говори, и твои слова будут появляться в поле мысли.
+      Запишите мысль голосом. Приложение попробует
+      преобразовать речь в текст.
     </p>
 
-    <button type="button" id="voiceRecordBtn"
-      class="primary" disabled>
+    <button type="button" id="voiceRecordBtn" class="primary" disabled>
       🎙 Записать голос
     </button>
 
@@ -50,13 +48,19 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       Подготавливаем диктофон...
     </p>
 
-    <audio id="voicePlayback"
-      controls hidden
-      style="width:100%;margin:12px 0">
-    </audio>
+    <audio
+      id="voicePlayback"
+      controls
+      hidden
+      style="width:100%;margin:12px 0"
+    ></audio>
 
-    <button type="button" id="voiceDeleteBtn"
-      class="secondary" hidden>
+    <button
+      type="button"
+      id="voiceDeleteBtn"
+      class="secondary"
+      hidden
+    >
       Удалить запись
     </button>
   `;
@@ -67,6 +71,10 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   const status = panel.querySelector('#voiceStatus');
   const audio = panel.querySelector('#voicePlayback');
   const deleteBtn = panel.querySelector('#voiceDeleteBtn');
+
+  const SpeechAPI =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
 
   function openDatabase() {
     return new Promise((resolve, reject) => {
@@ -90,7 +98,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   function saveRecording(record) {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite');
-
       transaction.objectStore(STORE_NAME).put(record);
 
       transaction.oncomplete = () => resolve();
@@ -111,7 +118,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   function deleteRecording(id) {
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORE_NAME, 'readwrite');
-
       transaction.objectStore(STORE_NAME).delete(id);
 
       transaction.oncomplete = () => resolve();
@@ -150,42 +156,46 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
     pendingVoiceId = record.id;
     playbackUrl = URL.createObjectURL(record.blob);
-
     audio.src = playbackUrl;
     audio.hidden = false;
     deleteBtn.hidden = false;
   }
 
   function updateThoughtText(interimText = '') {
-    const parts = [
-      speechBaseText,
-      finalTranscript.trim(),
-      interimText.trim()
-    ].filter(Boolean);
+    const completeText = (
+      finalTranscript + interimText
+    ).trim();
 
-    thoughtInput.value = parts.join(' ');
-
+    thoughtInput.value = completeText;
     thoughtInput.dispatchEvent(
       new Event('input', { bubbles: true })
     );
+    thoughtInput.dispatchEvent(
+      new Event('change', { bubbles: true })
+    );
+  }
+
+  function stopSpeechRecognition() {
+    recognitionActive = false;
+
+    if (recognition) {
+      try {
+        recognition.stop();
+      } catch (error) {
+        console.log('Распознавание уже остановлено.');
+      }
+    }
   }
 
   function startSpeechRecognition() {
-    const SpeechAPI =
-      window.SpeechRecognition ||
-      window.webkitSpeechRecognition;
-
-    recognition = null;
-    recognitionActive = false;
-    recognitionFailed = false;
-    finalTranscript = '';
-    speechBaseText = thoughtInput.value.trim();
-
     if (!SpeechAPI) {
       status.textContent =
-        'Запись работает. Этот браузер не поддерживает распознавание речи.';
+        'Запись работает, но браузер не поддерживает распознавание речи.';
       return;
     }
+
+    finalTranscript = '';
+    recognitionFailed = false;
 
     recognition = new SpeechAPI();
 
@@ -197,13 +207,17 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
     recognition.onstart = () => {
       recognitionActive = true;
       status.textContent =
-        'Говори. Распознаём русскую речь...';
+        'Говорите. Распознаём русскую речь...';
     };
 
     recognition.onresult = event => {
       let interimText = '';
 
-      for (let i = event.resultIndex; i < event.results.length; i++) {
+      for (
+        let i = event.resultIndex;
+        i < event.results.length;
+        i++
+      ) {
         const result = event.results[i];
         const words = result[0].transcript;
 
@@ -215,32 +229,43 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       }
 
       updateThoughtText(interimText);
+
+      if (thoughtInput.value.trim()) {
+        status.textContent = 'Текст распознан.';
+      }
     };
 
     recognition.onerror = event => {
-      console.error('V.KORN Speech error:', event.error);
+      console.error(
+        'Ошибка распознавания речи:',
+        event.error
+      );
 
-      const messages = {
-        'not-allowed': 'Браузер запретил распознавание речи.',
-        'service-not-allowed': 'Сервис распознавания речи недоступен.',
-        'network': 'Ошибка сети при распознавании речи.',
-        'no-speech': 'Речь не обнаружена. Продолжай говорить.',
-        'audio-capture': 'Не удалось получить звук с микрофона.',
-        'language-not-supported': 'Русский язык не поддерживается сервисом.',
-        'aborted': 'Распознавание было прервано.'
+      const errors = {
+        'not-allowed':
+          'Разрешите распознавание речи в браузере.',
+        'service-not-allowed':
+          'Сервис распознавания речи недоступен.',
+        'network':
+          'Ошибка сети при распознавании речи.',
+        'no-speech':
+          'Речь не обнаружена. Продолжайте говорить.',
+        'audio-capture':
+          'Не удалось получить звук с микрофона.',
+        'language-not-supported':
+          'Русский язык не поддерживается сервисом.',
+        'aborted':
+          'Распознавание остановлено.'
       };
 
-      status.textContent =
-        'Ошибка распознавания: ' +
-        (messages[event.error] || event.error);
-
       if (
-        event.error === 'not-allowed' ||
-        event.error === 'service-not-allowed' ||
-        event.error === 'network' ||
-        event.error === 'language-not-supported'
+        event.error !== 'no-speech' &&
+        event.error !== 'aborted'
       ) {
         recognitionFailed = true;
+        status.textContent =
+          errors[event.error] ||
+          'Ошибка распознавания: ' + event.error;
       }
     };
 
@@ -256,7 +281,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
           if (
             recorder &&
             recorder.state === 'recording' &&
-            recognition &&
             !recognitionActive &&
             !recognitionFailed
           ) {
@@ -266,29 +290,17 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
               console.error(error);
             }
           }
-        }, 300);
+        }, 500);
       }
     };
 
     try {
       recognition.start();
     } catch (error) {
-      console.error('Speech start error:', error);
+      console.error(error);
       recognitionFailed = true;
       status.textContent =
-        'Не удалось запустить распознавание речи: ' + error.message;
-    }
-  }
-
-  function stopSpeechRecognition() {
-    recognitionFailed = true;
-
-    if (recognition) {
-      try {
-        recognition.stop();
-      } catch (error) {
-        console.log('Распознавание уже остановлено.');
-      }
+        'Не удалось запустить распознавание речи.';
     }
   }
 
@@ -299,7 +311,9 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
         !navigator.mediaDevices.getUserMedia ||
         !window.MediaRecorder
       ) {
-        throw new Error('Браузер не поддерживает запись звука.');
+        throw new Error(
+          'Запись звука не поддерживается браузером.'
+        );
       }
 
       stream = await navigator.mediaDevices.getUserMedia({
@@ -310,12 +324,8 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
       const options = {};
 
-      if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-        options.mimeType = 'audio/webm;codecs=opus';
-      } else if (MediaRecorder.isTypeSupported('audio/webm')) {
+      if (MediaRecorder.isTypeSupported('audio/webm')) {
         options.mimeType = 'audio/webm';
-      } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-        options.mimeType = 'audio/mp4';
       }
 
       recorder = new MediaRecorder(stream, options);
@@ -333,7 +343,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
           });
 
           if (!blob.size) {
-            throw new Error('Запись пустая.');
+            throw new Error('Запись получилась пустой.');
           }
 
           const record = {
@@ -353,15 +363,15 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
         } catch (error) {
           console.error(error);
           status.textContent =
-            'Ошибка сохранения записи: ' + error.message;
+            'Не удалось сохранить запись.';
         } finally {
           if (stream) {
             stream.getTracks().forEach(track => track.stop());
             stream = null;
           }
 
-          recordBtn.textContent = '🎙 Записать голос';
           recordBtn.disabled = false;
+          recordBtn.textContent = '🎙 Записать голос';
         }
       };
 
@@ -372,18 +382,16 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
       startSpeechRecognition();
 
-      if (!recognition) {
+      if (!SpeechAPI) {
         status.textContent =
-          'Идёт запись. Распознавание недоступно.';
+          'Идёт запись. Распознавание речи не поддерживается.';
       }
 
     } catch (error) {
       console.error(error);
 
-      stopSpeechRecognition();
-
       status.textContent =
-        'Не удалось запустить запись: ' + error.message;
+        'Не удалось начать запись. Проверьте разрешение микрофона.';
 
       if (stream) {
         stream.getTracks().forEach(track => track.stop());
@@ -398,17 +406,17 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
   recordBtn.addEventListener('click', async () => {
     if (recorder && recorder.state === 'recording') {
       recordBtn.disabled = true;
-
-      stopSpeechRecognition();
-
       status.textContent = 'Сохраняем запись...';
 
+      stopSpeechRecognition();
       recorder.stop();
       return;
     }
 
-    recordBtn.disabled = true;
+    thoughtInput.value = '';
+    finalTranscript = '';
 
+    recordBtn.disabled = true;
     await startRecording();
 
     if (!recorder || recorder.state !== 'recording') {
@@ -426,7 +434,7 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
       status.textContent = 'Запись удалена.';
     } catch (error) {
       console.error(error);
-      status.textContent = 'Ошибка удаления записи.';
+      status.textContent = 'Не удалось удалить запись.';
     }
   });
 
@@ -465,7 +473,6 @@ if (!adminSection || !addThoughtBtn || !thoughtInput || !categoryInput) {
 
             status.textContent =
               'Мысль и голосовая запись сохранены.';
-
             break;
           }
         }
